@@ -35,6 +35,16 @@ flowchart LR
 5. 会話の終了後、Runtime が文字起こしを Converse API で Claude に渡し、フィードバックを受け取る
 6. 言えなかった表現を DynamoDB に書き込み、次のセッションの開始時に古い順に 2 つ読み出す。読み出すのはセッション開始時の 1 回だけで、Nova Sonic に再接続しても読み直さない。フィードバックが届かずにセッションが終わった場合は、DynamoDB を更新しない
 
+## 再接続の仕組み
+
+ブラウザと Runtime の WebSocket は最大 60 分ですが、Runtime と Nova Sonic の双方向ストリームは 1 本 8 分で切れます。そこで、接続から 6 分を過ぎて相手が話し終えたところ（7.5 分を過ぎたら話の途中でも）で、新しいストリームに切り替えます。
+
+![WebSocket は 60 分、Nova Sonic の接続は 8 分で切れるので、途中で再接続して 20 分まで会話を続ける図](docs/images/renew-why.gif)
+
+切り替えるときは、会話の履歴に加えて、未応答の発話（テキストで渡す）と、再接続中のマイク音声（バッファして流す）も新しいストリームに渡します（`runtime/conversation.py` の `renew`）。
+
+![会話の履歴だけを渡すと、未応答の質問と再接続中の音声が失われ、このサンプルでは両方とも新しい接続に渡る図](docs/images/renew-handover.gif)
+
 | ディレクトリ | 内容 |
 |---|---|
 | `amplify/` | Amplify Gen 2 のバックエンド。Cognito、presign Lambda、AgentCore Runtime、DynamoDB を CDK で定義（`backend.ts`） |
