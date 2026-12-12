@@ -12,24 +12,9 @@
 
 ## アーキテクチャ
 
-```mermaid
-flowchart LR
-    B["ブラウザ<br/>（Vite + React）"]
-    C["Amazon Cognito"]
-    P["presign Lambda<br/>（Function URL・IAM 認証）"]
-    R["AgentCore Runtime<br/>（Python）"]
-    N["Nova 2.5 Sonic"]
-    S["Claude Sonnet 4.6"]
-    D[("DynamoDB")]
+![ブラウザ、Amplify Hosting、Cognito、presign Lambda、AgentCore Runtime、Nova 2.5 Sonic、Claude Sonnet 4.6、DynamoDB の構成図。番号は下の手順に対応する](docs/images/architecture.png)
 
-    B -- "1. サインイン" --> C
-    B -- "2. SigV4 署名で呼び出し" --> P
-    P -- "presigned URL（wss://）" --> B
-    B -- "3. WebSocket（最大 60 分）" --> R
-    R -- "4. 双方向ストリーム（8 分で再接続）" --> N
-    R -- "5. Converse" --> S
-    R -- "6. 読み書き" --> D
-```
+図の元データは `docs/images/architecture.drawio`（draw.io で編集できます）。
 
 1. Cognito にサインインし、idToken と Identity Pool の一時認証情報を取得する
 2. 一時認証情報で SigV4 署名して presign Lambda を呼び出し、Runtime 用の presigned URL（有効期限 300 秒）を取得する
