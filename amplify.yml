@@ -1,0 +1,28 @@
+version: 1
+backend:
+  phases:
+    preBuild:
+      commands:
+        - nvm use 24
+        # Runtime の Python の依存を Linux arm64 向けに入れるのに uv を使う（amplify/partner/resource.ts）。
+        # 配布物をダウンロードし、公開されているチェックサムと照らしてから展開する
+        - curl -LsSf -o /tmp/uv.tar.gz https://github.com/astral-sh/uv/releases/download/0.12.13/uv-x86_64-unknown-linux-gnu.tar.gz
+        - echo "745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd  /tmp/uv.tar.gz" | sha256sum -c -
+        - tar -xzf /tmp/uv.tar.gz -C /tmp
+        - export PATH="/tmp/uv-x86_64-unknown-linux-gnu:$PATH"
+    build:
+      commands:
+        - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    build:
+      commands:
+        - npm run build
+  artifacts:
+    baseDirectory: dist
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - .npm/**/*

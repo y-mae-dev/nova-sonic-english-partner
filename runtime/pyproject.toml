@@ -1,0 +1,24 @@
+[project]
+name = "english-partner-runtime"
+version = "0.1.0"
+description = "AgentCore Runtime で動く英会話の練習相手（Nova Sonic の中継）"
+requires-python = ">=3.12"
+dependencies = [
+    "bedrock-agentcore==1.23.1",
+    # Nova Sonic の双方向ストリーム用の実験的な SDK。0.10.0 でクライアントの作り方が変わったので、
+    # 公式サンプルと同じ使い方ができる 0.9.0 に固定している
+    "aws_sdk_bedrock_runtime==0.9.0",
+    "smithy-aws-core==0.9.0",
+    "boto3>=1.40",
+    "pyjwt[crypto]>=2.10",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
