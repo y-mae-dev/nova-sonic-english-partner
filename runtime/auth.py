@@ -14,6 +14,7 @@ import hashlib
 import logging
 import os
 from functools import cache
+from typing import Protocol
 
 import jwt
 
@@ -22,6 +23,15 @@ log = logging.getLogger(__name__)
 REGION = os.getenv("AWS_REGION", "us-east-1")
 USER_POOL_ID = os.getenv("USER_POOL_ID", "")
 USER_POOL_CLIENT_ID = os.getenv("USER_POOL_CLIENT_ID", "")
+if not (USER_POOL_ID and USER_POOL_CLIENT_ID):
+    # 設定が無いと、すべての idToken を受け付けない（会話も始まらない）。設定漏れに気づけるように残す
+    log.warning("USER_POOL_ID / USER_POOL_CLIENT_ID is not set; every id token is rejected")
+
+
+class JwksClient(Protocol):
+    """署名の公開鍵を返すもの（jwt.PyJWKClient と、テストの偽物）。"""
+
+    def get_signing_key_from_jwt(self, token: str) -> jwt.PyJWK: ...
 
 
 def actor_of(sub: str) -> str:
@@ -36,7 +46,7 @@ def _jwks_client() -> jwt.PyJWKClient:
     return jwt.PyJWKClient(url, cache_keys=True, timeout=5)
 
 
-def verify_id_token(token: str, jwks_client: jwt.PyJWKClient | None = None) -> str | None:
+def verify_id_token(token: str, jwks_client: JwksClient | None = None) -> str | None:
     """idToken を検証し、本人の ID を返す。検証できなければ None。
 
     確かめること: 署名（ユーザープールの公開鍵）、有効期限、発行元（ユーザープール）、
@@ -48,11 +58,13 @@ def verify_id_token(token: str, jwks_client: jwt.PyJWKClient | None = None) -> s
         key = (jwks_client or _jwks_client()).get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
-            key.key,
+            key,
             algorithms=["RS256"],
             audience=USER_POOL_CLIENT_ID,
             issuer=f"https://cognito-idp.{REGION}.amazonaws.com/{USER_POOL_ID}",
             options={"require": ["exp", "iss", "aud", "sub", "token_use"]},
+            # 端末と Cognito の時計のずれを数秒だけ許す
+            leeway=5,
         )
     except jwt.PyJWTError as e:
         log.info("id token rejected: %s", type(e).__name__)
