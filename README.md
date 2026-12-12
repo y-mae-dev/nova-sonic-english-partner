@@ -1,64 +1,64 @@
 # nova-sonic-english-partner
 
-ブラウザで話せる英会話の練習相手のサンプルです。Amazon Nova 2.5 Sonic（音声で会話できるモデル）を、Amazon Bedrock AgentCore Runtime の上で動かします。
+ブラウザで話せる英会話の練習相手のサンプルです。Amazon Nova 2.5 Sonic（speech-to-speech モデル）を、Amazon Bedrock AgentCore Runtime 上で動かします。
 
-- 相手は聞き役に回り、返事は 1〜2 文、質問は多くても 1 つです
-- 会話のあとに、Claude Sonnet 4.6 が「言えなかった表現」と自然な言い方を返します
-- 言えなかった表現は DynamoDB に溜まり、次の会話で相手がそれを使って見せたり、言いたくなる場面を作ったりします
-- 8 分で切れる Nova Sonic の接続を、会話の途中でつなぎ直します（1 回の会話は最長 20 分）
+- 相手は聞き役に回り、1 ターン 1〜2 文、質問は多くても 1 つで返します
+- 会話の終了後、Claude Sonnet 4.6 が「言えなかった表現」と自然な言い方をフィードバックします
+- 言えなかった表現を DynamoDB に保存し、次の会話で相手がその表現を使って見せたり、使いたくなる場面を作ったりします
+- 8 分で切れる Nova Sonic の双方向ストリームを、会話の途中で再接続します（1 セッションは最大 20 分）
 
-## 構成
+## アーキテクチャ
 
 ```mermaid
 flowchart LR
     B["ブラウザ<br/>（Vite + React）"]
-    C["Cognito<br/>ログイン"]
+    C["Amazon Cognito"]
     P["presign Lambda<br/>（Function URL・IAM 認証）"]
     R["AgentCore Runtime<br/>（Python）"]
     N["Nova 2.5 Sonic"]
-    S["Claude Sonnet 4.6<br/>（振り返り）"]
-    D[("DynamoDB<br/>言えなかった表現")]
+    S["Claude Sonnet 4.6"]
+    D[("DynamoDB")]
 
-    B -- "1. ログイン" --> C
-    B -- "2. SigV4 で署名して呼ぶ" --> P
-    P -- "署名つきの wss:// URL" --> B
+    B -- "1. サインイン" --> C
+    B -- "2. SigV4 署名で呼び出し" --> P
+    P -- "presigned URL（wss://）" --> B
     B -- "3. WebSocket（最大 60 分）" --> R
-    R -- "4. 双方向ストリーム（8 分でつなぎ直す）" --> N
-    R -- "5. 会話のあと Converse" --> S
+    R -- "4. 双方向ストリーム（8 分で再接続）" --> N
+    R -- "5. Converse" --> S
     R -- "6. 読み書き" --> D
 ```
 
-1. ブラウザで Cognito にログインし、idToken と、ID プールから一時的な AWS 認証情報を受け取る
-2. 一時的な認証情報で SigV4 署名して presign Lambda を呼び、Runtime につなぐための署名つき URL（300 秒有効）を受け取る
-3. その URL で、ブラウザから AgentCore Runtime に WebSocket で直接つなぐ。最初のメッセージで idToken を送り、Runtime が検証して本人を決める
-4. Runtime が Nova Sonic と双方向ストリームでつなぎ、音声を中継する
-5. 会話を終えると、Runtime が文字起こしを Claude に渡し、振り返りを受け取る
-6. 言えなかった表現を DynamoDB に書き込み、次の会話の最初に読み出す
+1. Cognito にサインインし、idToken と Identity Pool の一時認証情報を取得する
+2. 一時認証情報で SigV4 署名して presign Lambda を呼び出し、Runtime 用の presigned URL（有効期限 300 秒）を取得する
+3. presigned URL で、ブラウザから AgentCore Runtime に WebSocket で直接接続する。最初の config メッセージで idToken を送り、Runtime が検証してユーザーを特定する
+4. Runtime が Nova Sonic と双方向ストリームで接続し、音声を中継する
+5. 会話の終了後、Runtime が文字起こしを Converse API で Claude に渡し、フィードバックを受け取る
+6. 言えなかった表現を DynamoDB に書き込み、次のセッション開始時に読み出す
 
-| ディレクトリ | 中身 |
+| ディレクトリ | 内容 |
 |---|---|
-| `amplify/` | Amplify Gen 2 のバックエンド。Cognito、presign Lambda、AgentCore Runtime、DynamoDB を CDK で作る（`backend.ts`） |
-| `runtime/` | AgentCore Runtime で動く Python。WebSocket と Nova Sonic の中継、つなぎ直し、振り返り、記録 |
-| `src/` | 画面（Vite + React + shadcn/ui） |
-| `scripts/say_test.py` | macOS の `say` で読み上げた英文で話しかける、確認用のスクリプト |
+| `amplify/` | Amplify Gen 2 のバックエンド。Cognito、presign Lambda、AgentCore Runtime、DynamoDB を CDK で定義（`backend.ts`） |
+| `runtime/` | AgentCore Runtime で動く Python。WebSocket と Nova Sonic の中継、再接続、フィードバック、DynamoDB への保存 |
+| `src/` | フロントエンド（Vite + React + shadcn/ui） |
+| `scripts/say_test.py` | macOS の `say` コマンドの音声で話しかける動作確認用スクリプト |
 
-## 必要なもの
+## 前提条件
 
 - AWS アカウント
-  - 使うリージョンで、Amazon Bedrock の Nova 2.5 Sonic と Claude Sonnet 4.6 を呼べること
-  - Nova 2.5 Sonic が使えるのは、us-east-1・us-west-2・eu-north-1・ap-northeast-1 です（[モデルカード](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-5-sonic.html)）。既定は us-east-1 です
-- Node.js 24 と npm
-- [uv](https://docs.astral.sh/uv/)（Runtime の依存を Linux arm64 向けに入れるのに使う。Docker は使わない）
-- マイクのある端末と、Chrome か Safari
+  - デプロイするリージョンで、Amazon Bedrock の Nova 2.5 Sonic と Claude Sonnet 4.6 を利用できること
+  - Nova 2.5 Sonic の対応リージョンは us-east-1・us-west-2・eu-north-1・ap-northeast-1（[モデルカード](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-5-sonic.html)）。デフォルトは us-east-1
+- Node.js 24 / npm
+- [uv](https://docs.astral.sh/uv/)（Runtime の依存パッケージを Linux arm64 向けにバンドルする。Docker は不要）
+- マイク付きの端末と、Chrome または Safari
 
-## 手元で動かす（sandbox）
+## ローカルで動かす（sandbox）
 
 ```bash
 npm ci
-npx ampx sandbox --once          # Cognito・Lambda・Runtime・DynamoDB を作る（5〜6 分）
+npx ampx sandbox --once          # Cognito・Lambda・Runtime・DynamoDB をデプロイ（5〜6 分）
 ```
 
-終わると `amplify_outputs.json` ができます。続けて、ログインするユーザーを作ります。自分での登録は止めているので、管理者として作ります。仮のパスワードがメールで届きます。
+完了すると `amplify_outputs.json` が生成されます。セルフサインアップは無効にしているため、管理者がユーザーを作成します。仮パスワードがメールで届きます。
 
 ```bash
 aws cognito-idp admin-create-user \
@@ -67,72 +67,72 @@ aws cognito-idp admin-create-user \
   --user-attributes Name=email,Value=you@example.com Name=email_verified,Value=true
 ```
 
-画面を開きます。
+フロントエンドを起動します。
 
 ```bash
 npm run dev                      # http://localhost:5173
 ```
 
-仮のパスワードでログインし、新しいパスワードを決めたら、「話し始める」を押して英語で話します。「終えて振り返る」を押すと、振り返りが出ます。
+仮パスワードでサインインしてパスワードを変更し、「話し始める」から英語で話します。「終えて振り返る」でフィードバックが表示されます。
 
-Runtime のコードを変えて `npx ampx sandbox --once` をもう一度実行すると、「Deployment completed」と出たあとも、1 分ほど前の版の Runtime が応答することがあります。新しい版に切り替わったかは、次のコマンドで `liveVersion` と `targetVersion` を見て確かめます。
+Runtime のコードを変更して `npx ampx sandbox --once` を再実行すると、「Deployment completed」と表示されたあとも 1 分ほどは旧バージョンが応答することがあります。エンドポイントの `liveVersion` が `targetVersion` に追いついたかを確認してください。
 
 ```bash
-aws bedrock-agentcore-control list-agent-runtime-endpoints --agent-runtime-id <Runtime の ID>
+aws bedrock-agentcore-control list-agent-runtime-endpoints --agent-runtime-id <Runtime ID>
 ```
 
 ## Amplify Hosting にデプロイする
 
 1. このリポジトリを fork する
-2. Amplify のコンソールで「新しいアプリを作成」から、fork したリポジトリとブランチをつなぐ
-3. ビルドの設定は `amplify.yml` がそのまま使われる。バックエンドのビルドの中で uv をダウンロードし、チェックサムを確かめてから使う
-4. デプロイが終わったら、上と同じ手順で Cognito にユーザーを作る
+2. Amplify コンソールの「新しいアプリを作成」から、fork したリポジトリとブランチを接続する
+3. ビルド設定は `amplify.yml` をそのまま使う。バックエンドのビルドで uv をダウンロードし、チェックサムを検証してから使う
+4. デプロイ完了後、上と同じ手順で Cognito ユーザーを作成する
 
-## 読み上げで確かめる（macOS）
+## 動作確認（macOS）
 
-`scripts/say_test.py` は、`say` で読み上げた英文 4 つを、マイクと同じ速さで流して話しかけます。`--minutes 10` のように 8 分より長く流すと、会話の途中で Nova Sonic につなぎ直す様子を確かめられます。
+`scripts/say_test.py` は、`say` コマンドで生成した英文 4 つの音声を、マイクと同じ速度でストリーミングします。`--minutes 10` のように 8 分より長く流すと、セッション途中の Nova Sonic への再接続を確認できます。
 
 ```bash
 uv run scripts/say_test.py \
-  --runtime-arn <Runtime の ARN> \
+  --runtime-arn <Runtime ARN> \
   --email you@example.com \
   --minutes 10
 ```
 
-パスワードは端末で入力します。署名つき URL は、手元の AWS の認証情報で作ります（presign Lambda は通りません）。
+パスワードはターミナルで入力します。presigned URL はローカルの AWS 認証情報で生成します（presign Lambda は経由しません）。
 
-## 設定を変える
+## カスタマイズ
 
-| 変えたいもの | 場所 |
+| 変更したいもの | 場所 |
 |---|---|
-| モデル（Nova Sonic・振り返りのモデル） | `amplify/backend.ts` の `MODELS` |
-| 相手の話し方・レベル | `runtime/prompts.py` の `SYSTEM_PROMPT` |
-| 1 回の会話の長さ、つなぎ直す時間 | `runtime/conversation.py` の `MAX_SESSION_SEC`・`RENEW_AFTER_SEC`・`RENEW_HARD_SEC` |
-| Runtime の依存 | `runtime/pyproject.toml` を直し、`cd runtime && uv lock && uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt` で `requirements.txt` を作り直す |
+| モデル（Nova Sonic・フィードバック用のモデル） | `amplify/backend.ts` の `MODELS` |
+| 相手の話し方・英語のレベル | `runtime/prompts.py` の `SYSTEM_PROMPT` |
+| セッションの最大時間、再接続のタイミング | `runtime/conversation.py` の `MAX_SESSION_SEC`・`RENEW_AFTER_SEC`・`RENEW_HARD_SEC` |
+| Runtime の依存パッケージ | `runtime/pyproject.toml` を編集し、`cd runtime && uv lock && uv export --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt` で `requirements.txt` を再生成 |
 
-## 費用の目安
+## 料金
 
-Nova Sonic の分は、`say` の読み上げで約 10 分話したときに約 0.08 ドルでした（us-east-1、2026 年 12 月）。振り返りの画面に、会話ごとの Nova Sonic の費用の目安が出ます。振り返り（Claude）と AgentCore Runtime、DynamoDB、Lambda の分は含みません。
+Nova Sonic の料金は、`say` の音声で約 10 分話した場合に約 0.08 USD でした（us-east-1、2026 年 12 月時点）。フィードバック画面に、セッションごとの Nova Sonic の概算料金が表示されます。Claude、AgentCore Runtime、DynamoDB、Lambda の料金は含みません。
 
-- 単価は [Amazon Bedrock の料金](https://aws.amazon.com/bedrock/pricing/) で確かめてください（`runtime/review.py` の `PRICE` は us-east-1 の値です）
-- 1 回の会話は 20 分までにしていますが、1 人が同時にいくつも会話を開くことは止めていません。[AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html) で予算のアラートを設定しておくのがおすすめです
+- 単価は [Amazon Bedrock の料金ページ](https://aws.amazon.com/bedrock/pricing/) を確認してください（`runtime/review.py` の `PRICE` は us-east-1 の値）
+- 1 セッションは 20 分が上限ですが、同一ユーザーの同時セッション数は制限していません。[AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html) で予算アラートを設定することをおすすめします
 
-## 気をつけること
+## 注意事項
 
-- **本人は Runtime で idToken から決めます。** AgentCore Runtime は、署名つき URL のクエリにあるセッション ID より、同じ名前のヘッダー（`X-Amzn-Bedrock-AgentCore-Runtime-Session-Id`）を優先しました。ヘッダーは署名の対象ではないので、セッション ID は本人を決めるのに使っていません（`runtime/auth.py`）
-- **Nova Sonic の双方向ストリームには、実験的な SDK を使っています。** boto3 は双方向ストリーミングに対応していないので、[aws_sdk_bedrock_runtime](https://github.com/awslabs/aws-sdk-python/tree/develop/clients/aws-sdk-bedrock-runtime) を 0.9.0 に固定しています。0.10.0 でクライアントの作り方が変わりました
-- Runtime の実行ロールには、Nova Sonic に `bedrock:InvokeModel` を付けています。双方向ストリーム（InvokeModelWithBidirectionalStream）は、この権限で呼べます（[API リファレンス](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModelWithBidirectionalStream.html)）
-- Cognito の MFA は、Amplify の既定のまま切れています。必要なら `amplify/auth/resource.ts` で有効にしてください
-- DynamoDB のテーブルは、スタックを消すと一緒に消えます（サンプルなので `RemovalPolicy.DESTROY` にしています）
-- Nova Sonic は公式には日本語に対応していません。英語専用です
+- **ユーザーは Runtime で idToken から特定します。** AgentCore Runtime は、presigned URL のクエリにあるセッション ID より、同名のヘッダー（`X-Amzn-Bedrock-AgentCore-Runtime-Session-Id`）を優先しました（実測）。ヘッダーは署名の対象外なので、セッション ID はユーザーの特定に使っていません（`runtime/auth.py`）
+- **Nova Sonic の双方向ストリームには、experimental の SDK を使っています。** boto3 は双方向ストリーミングに未対応のため、[aws_sdk_bedrock_runtime](https://github.com/awslabs/aws-sdk-python/tree/develop/clients/aws-sdk-bedrock-runtime) を 0.9.0 に固定しています。0.10.0 でクライアントの API が変わっています
+- Runtime の実行ロールには、Nova Sonic に対する `bedrock:InvokeModel` を付与しています。InvokeModelWithBidirectionalStream はこの権限で呼び出せます（[API リファレンス](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModelWithBidirectionalStream.html)）
+- Cognito の MFA は Amplify のデフォルトのまま無効です。必要に応じて `amplify/auth/resource.ts` で有効にしてください
+- DynamoDB テーブルは `RemovalPolicy.DESTROY` のため、スタックの削除時に一緒に削除されます
+- Nova Sonic は日本語に公式対応していないため、英語専用です
 
-## 片付け
+## クリーンアップ
 
 ```bash
-npx ampx sandbox delete          # sandbox のとき
+npx ampx sandbox delete          # sandbox の場合
 ```
 
-Amplify Hosting にデプロイしたときは、Amplify のコンソールからアプリを消します。
+Amplify Hosting にデプロイした場合は、Amplify コンソールからアプリを削除します。
 
 ## ライセンス
 
