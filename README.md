@@ -5,6 +5,7 @@
 - 相手は聞き役に回り、1 ターン 1〜2 文、質問は多くても 1 つで返します
 - 会話の終了後、Claude Sonnet 4.6 が「言えなかった表現」と自然な言い方をフィードバックします
 - 言えなかった表現を DynamoDB に保存し、次のセッション（次に「話し始める」を押したとき）で、相手がその表現を使って見せたり、使いたくなる場面を作ったりします
+- 画面で「覚えたい語」を 3 つまで登録すると、相手が会話の中で使って見せ、あとでその語を使いたくなる質問をします
 - 8 分で切れる Nova Sonic の双方向ストリームを、会話の途中で再接続します（1 セッションは最大 20 分）
 
 ![英語で話すと、相手の返事と文字起こしが吹き出しで出て、終えると言えなかった表現と自然な言い方、前に言えなかった表現を言えたか、覚えたい語を使えたかが表示される様子（3 倍速）](docs/images/demo.gif)
@@ -58,7 +59,7 @@ flowchart LR
 
 - AWS アカウント
   - デプロイするリージョンで、Amazon Bedrock の Nova 2.5 Sonic と Claude Sonnet 4.6 を利用できること
-  - Nova 2.5 Sonic の対応リージョンは us-east-1・us-west-2・eu-north-1・ap-northeast-1（[モデルカード](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-5-sonic.html)）。デフォルトは us-east-1
+  - Nova 2.5 Sonic の対応リージョンは us-east-1・us-west-2・eu-north-1・ap-northeast-1（[モデルカード](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-5-sonic.html)）。デプロイ先は、AWS プロファイル（Amplify Hosting の場合はアプリ）のリージョンです。動作は us-east-1 で確認しています
 - Node.js 24 / npm
 - [uv](https://docs.astral.sh/uv/)（Runtime の依存パッケージを Linux arm64 向けにバンドルする。Docker は不要）
 - マイク付きの端末と、Chrome または Safari
