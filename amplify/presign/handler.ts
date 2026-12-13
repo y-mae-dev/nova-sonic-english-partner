@@ -35,7 +35,7 @@ const verifier = CognitoJwtVerifier.create({
 });
 
 const signer = new SignatureV4({
-  credentials: defaultProvider(),
+  credentials: defaultProvider(), // Lambda の実行ロール
   region: REGION,
   service: "bedrock-agentcore",
   sha256: Sha256,
@@ -73,7 +73,7 @@ export const handler = async (event: LambdaFunctionURLEvent): Promise<Reply> => 
       query: { [SESSION_PARAM]: sessionId },
       headers: { host: hostname },
     }),
-    { expiresIn: EXPIRES_IN },
+    { expiresIn: EXPIRES_IN }, // 300 秒
   );
   const qs = Object.entries(presigned.query ?? {})
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
