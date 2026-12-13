@@ -203,7 +203,7 @@ export function App({ onSignOut }: { onSignOut?: () => void }) {
                 <p className="text-sm text-muted-foreground">
                   {earphones
                     ? "相手が話している途中でも、割り込んで話せます。"
-                    : "スピーカーのときは、相手の声をマイクが拾わないよう、相手が話している間はマイクを止めます。"}
+                    : "スピーカーのときは、相手の声をマイクが拾わないよう、相手が話している間はマイクの代わりに無音を送ります。"}
                 </p>
               </div>
             </div>
